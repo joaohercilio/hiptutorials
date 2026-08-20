@@ -1,0 +1,9 @@
+# Build
+/build/
+/bin/
+
+# CLion
+/cmake-build-*/
+
+# CMake
+CMakeUserPresets.json
