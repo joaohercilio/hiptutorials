@@ -3,6 +3,7 @@
 /bin/
 
 # CLion
+/.idea/
 /cmake-build-*/
 
 # CMake

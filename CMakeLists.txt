@@ -1,12 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-# O codigo e HIP puro, mas a linguagem usada para compilar depende da GPU.
-# Em NVIDIA o HIP e so uma camada de headers sobre o CUDA, entao quem compila e o nvcc,
-# pela linguagem CUDA. Usar LANGUAGES HIP aqui nao funciona: o Compiler/NVIDIA-HIP.cmake
-# do CMake passa "-isystem ${ROCM_ROOT}/include", que no Arch e /usr/include -- isso joga
-# /usr/include para a frente da cadeia de includes e quebra o "#include_next <math.h>"
-# do <cmath> que o nvcc puxa via cuda_runtime.h.
-if (EXISTS /dev/kfd)  # driver ROCm presente => GPU AMD
+if (EXISTS /dev/kfd)
     set(GPU_LANG HIP)
 else ()
     set(GPU_LANG CUDA)

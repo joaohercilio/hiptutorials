@@ -1,65 +1,124 @@
 #include <hip/hip_runtime.h>
 #include <cstdio>
-#include <cstdlib>
 #include <vector>
+#include <random>
 
-#define HIP_CHECK(call)                                                   \
-    do {                                                                  \
-        hipError_t err = (call);                                          \
-        if (err != hipSuccess) {                                          \
-            printf("HIP runtime error in %s:%d: %s\n", __FILE__, __LINE__,\
-                   hipGetErrorString(err));                               \
-            exit(1);                                                      \
-        }                                                                 \
-    } while (0)
+#define N 4
+#define BLOCK_SIZE 2
 
-__global__ void add(const int *a, const int *b, int *c, const int n) {
-    const int i = static_cast<int> (blockIdx.x * blockDim.x + threadIdx.x);
-    if (i < n) c[i] = a[i] + b[i];
+__global__ static void vectorAdd(float *c, const float *a, const float *b) {
+    const int id = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (id < N)
+        c[id] = a[id] + b[id];
+}
+
+__global__ void matrixMultiply(int *a, int *b, int *c, int n)
+{
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+    int sum = 0;
+
+    if ( col < n && row < n ) {
+        for (int i = 0; i < n; i++) {
+            sum += a[row * n + i] * b[i * n + col];
+        }
+        c[row * n + col] = sum;
+    }
 }
 
 int main() {
-    constexpr int n = 1024;
-    constexpr size_t bytes = n * sizeof(int);
 
-    // Arrays no host (CPU)
-    std::vector<int> a(n), b(n), c(n);
-    for (int i = 0; i < n; i++) {
-        a[i] = i;
-        b[i] = 2 * i;
-    }
+    /*
+    // <<< number of blocks , number of threads >>>
+    gpuHello<<<4,4>>>();
+    hipDeviceSynchronize();
+    */
 
-    // Arrays no device (GPU)
-    int *d_a, *d_b, *d_c;
-    HIP_CHECK(hipMalloc(&d_a, bytes));
-    HIP_CHECK(hipMalloc(&d_b, bytes));
-    HIP_CHECK(hipMalloc(&d_c, bytes));
-
-    // Copia host -> device
-    HIP_CHECK(hipMemcpy(d_a, a.data(), bytes, hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_b, b.data(), bytes, hipMemcpyHostToDevice));
-
-    // Lança o kernel na GPU
-    add<<<n/256, 256>>>(d_a, d_b, d_c, n);
-    // O lancamento e assincrono e nao retorna erro por si: hipGetLastError pega
-    // falhas no lancamento, hipDeviceSynchronize pega falhas durante a execucao.
-    HIP_CHECK(hipGetLastError());
-
-    // Copia device -> host
-    HIP_CHECK(hipMemcpy(c.data(), d_c, bytes, hipMemcpyDeviceToHost));
-    HIP_CHECK(hipDeviceSynchronize());
-
-    // Confere o resultado
-    for (int i = 0; i < n; i++) {
-        if (c[i] != a[i] + b[i]) {
-            printf("Erro no indice %d: esperado %d, obtido %d\n", i, a[i] + b[i], c[i]);
-            break;
+    std::vector<int> a(N*N), b(N*N), c(N*N);
+    for (int i = 0; i < N; i++){
+        for (int j = 0; j < N; j++){
+            a[i*N +j] = rand() % 10;
         }
     }
-    printf("c[0]=%d c[n-1]=%d\n", c[0], c[n-1]);
+    for (int i = 0; i < N; i++){
+        for (int j = 0; j < N; j++){
+            b[i*N +j] = rand() % 10;
+        }
+    }
 
-    HIP_CHECK(hipFree(d_a));
-    HIP_CHECK(hipFree(d_b));
-    HIP_CHECK(hipFree(d_c));
+    int *d_a, *d_b, *d_c;
+
+    hipMalloc(reinterpret_cast<void**>(&d_a), sizeof(int) * N*N);
+    hipMalloc(reinterpret_cast<void**>(&d_b), sizeof(int) * N*N);
+    hipMalloc(reinterpret_cast<void**>(&d_c), sizeof(int) * N*N);
+
+    hipMemcpy(d_a, a.data(), sizeof(int) * N*N, hipMemcpyHostToDevice);
+    hipMemcpy(d_b, b.data(), sizeof(int) * N*N, hipMemcpyHostToDevice);
+
+    dim3 threadsPerBlock (BLOCK_SIZE, BLOCK_SIZE);
+    int n_blocks = ceil(N/BLOCK_SIZE);
+
+    dim3 blocksPerGrid(n_blocks, n_blocks);
+
+    matrixMultiply<<<blocksPerGrid, threadsPerBlock>>>(d_a, d_b, d_c, N);
+
+    hipDeviceSynchronize();
+
+    hipMemcpy(c.data(), d_c, sizeof(int) * N*N, hipMemcpyDeviceToHost);
+
+    hipFree(d_a);
+    hipFree(d_b);
+    hipFree(d_c);
+
+    for (int i = 0; i < N; i++){
+        for (int j = 0; j < N; j++){
+            printf("%d ", c[i*N + j]);
+        }
+        printf("\n");
+    }
+
     return 0;
 }
+
+/*
+-------> Thread hierarchy
+
+Thread
+    Created by a process
+    Each has its own set of registers when mapped to a GPU core
+    GPUs are designed to execute millions of threads
+
+Warp/Wavefronts: 1 ~ 64 threads
+    Groups of threads with consecutive indexes are bundled into warps
+    Threads into a warp are executed in a way that all of them
+     execute the same instruction at one time
+    Usually, is what programmers care when tuning perfomance
+
+Block: 1 ~ 16 wavefronts
+    When the kernel is launched, blocks get mapped onto the compute units
+     of the GPU (a core),
+    One block is mapped to one CU, but one CU can hold more than one block
+    Threads in the same block can comunicate with shared memory
+
+Grid: collection of blocks
+    The entire kernel launch is executed as one grid wich is mapped onto
+     the entire GPU, i.e., a grid is an instance of a kernel execution
+
+    Grids can be organized as 1D, 2D or 3D structures
+    Similarly, threads and blocks can be organized as 1D, 2D or 3D structures
+
+-------> Thread indexing
+
+Built-in variables
+    blockIdx.x, blockIdx.y, blockIdx.z
+    Block (0,1): blockIdx.x = 0, blockIdx.y = 1
+
+    threadIdx.x, threadIdx.y, threadIdx.z
+
+    blockDim.x, blockDim.y, blockDim.z
+
+    Consider 4 blocks, each with 4 threads
+                4           0-3         0-3
+    int i = blockDim.x * blockDim.x + threadIdx.x
+
+*/
