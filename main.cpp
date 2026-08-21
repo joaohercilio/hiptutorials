@@ -1,81 +1,94 @@
 #include <hip/hip_runtime.h>
 #include <cstdio>
 #include <vector>
-#include <random>
 
-#define N 4
-#define BLOCK_SIZE 2
+#define HIP_CHECK(cmd)                                             \
+    do {                                                           \
+        if (cmd != hipSuccess) {                                   \
+            printf("HIP error %s:%d: %s\n", __FILE__, __LINE__,     \
+                   hipGetErrorString(cmd));                          \
+            exit(EXIT_FAILURE);                                    \
+        }                                                          \
+    } while (0)
 
-__global__ static void vectorAdd(float *c, const float *a, const float *b) {
-    const int id = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-    if (id < N)
-        c[id] = a[id] + b[id];
-}
+constexpr int BLOCK_SIZE_X = 8;
+constexpr int BLOCK_SIZE_Y = 8;
+constexpr int BLOCK_SIZE_Z = 8;
+constexpr int BLOCK_SIZE = BLOCK_SIZE_X * BLOCK_SIZE_Y * BLOCK_SIZE_Z;
 
-__global__ void matrixMultiply(int *a, int *b, int *c, int n)
+constexpr int NX = 64;
+constexpr int NY = 64;
+constexpr int NZ = 64;
+
+constexpr int NUM_BLOCK_X = NX / BLOCK_SIZE_X;
+constexpr int NUM_BLOCK_Y = NY / BLOCK_SIZE_Y;
+constexpr int NUM_BLOCK_Z = NZ / BLOCK_SIZE_Z;
+
+
+#if CFG_FP64
+using dfloat = double;
+#define SIN sin
+#define COS cos
+#else
+using dfloat = float;
+#define SIN sinf
+#define COS cosf
+#endif
+// ---------------------------------------------------------------------------
+//  D3Q19
+// ---------------------------------------------------------------------------
+//   i:   0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18
+//  cx:   0  1 -1  0  0  0  0  1 -1  1 -1  0  0  1 -1  1 -1  0  0
+//  cy:   0  0  0  1 -1  0  0  1 -1  0  0  1 -1 -1  1  0  0  1 -1
+//  cz:   0  0  0  0  0  1 -1  0  0  1 -1  1 -1  0  0 -1  1 -1  1
+
+constexpr int Q  = 19;
+constexpr int QF = 5;
+constexpr dfloat W0 = 1.0 / 3.0;
+constexpr dfloat W1 = 1.0 / 18.0;
+constexpr dfloat W2 = 1.0 / 36.0;
+
+constexpr dfloat as2 = 3.0;
+constexpr dfloat cs2 = 1.0 / 3.0;
+
+constexpr int M_RHO_INDEX = 0;
+constexpr int M_UX_INDEX  = 1;
+constexpr int M_UY_INDEX  = 2;
+constexpr int M_UZ_INDEX  = 3;
+constexpr int M_MXX_INDEX = 4;
+constexpr int M_MXY_INDEX = 5;
+constexpr int M_MXZ_INDEX = 6;
+constexpr int M_MYZ_INDEX = 8;
+constexpr int M_MYY_INDEX = 7;
+constexpr int M_MZZ_INDEX = 9;
+constexpr int NUMBER_MOMENTS = 10;
+
+constexpr dfloat RHO_0     = 1.0;
+constexpr dfloat SCALE_U   = as2;
+constexpr dfloat SCALE_MAA = as2 * as2 / 2.0;
+constexpr dfloat SCALE_MAB = as2 * as2;
+
+/*
+ * @brief Calculates the index to a specific moment in global memory
+ *
+ * @returns The index for the moment in global memory
+ *
+ * @param tx = threadIdx.x - The thread number in x direction
+ * @param ty = threadIdx.y - The thread number in y direction
+ * @param tz = threadIdx.z - The thread number in z direction
+ * @param mom
+ * @param bx = blockIdx.x - The block number in x direction
+ * @param by = blockIdx.y - The block number in y direction
+ * @param bz = blockIdx.z - The block number in z direction
+ */
+__host__ __device__ __forceinline__
+size_t idxMom(const int tx, const int ty, const int tz, const int mom, const int bx, const int by, const int bz)
 {
-    int row = blockIdx.y * blockDim.y + threadIdx.y;
-    int col = blockIdx.x * blockDim.x + threadIdx.x;
-    int sum = 0;
-
-    if ( col < n && row < n ) {
-        for (int i = 0; i < n; i++) {
-            sum += a[row * n + i] * b[i * n + col];
-        }
-        c[row * n + col] = sum;
-    }
+    return tx + BLOCK_SIZE_X * (ty + BLOCK_SIZE_Y * (tz + BLOCK_SIZE_Z *
+           (mom + NUMBER_MOMENTS * (bx + NUM_BLOCK_X * (by + NUM_BLOCK_Y * bz)))));
 }
 
 int main() {
-
-    /*
-    // <<< number of blocks , number of threads >>>
-    gpuHello<<<4,4>>>();
-    hipDeviceSynchronize();
-    */
-
-    std::vector<int> a(N*N), b(N*N), c(N*N);
-    for (int i = 0; i < N; i++){
-        for (int j = 0; j < N; j++){
-            a[i*N +j] = rand() % 10;
-        }
-    }
-    for (int i = 0; i < N; i++){
-        for (int j = 0; j < N; j++){
-            b[i*N +j] = rand() % 10;
-        }
-    }
-
-    int *d_a, *d_b, *d_c;
-
-    hipMalloc(reinterpret_cast<void**>(&d_a), sizeof(int) * N*N);
-    hipMalloc(reinterpret_cast<void**>(&d_b), sizeof(int) * N*N);
-    hipMalloc(reinterpret_cast<void**>(&d_c), sizeof(int) * N*N);
-
-    hipMemcpy(d_a, a.data(), sizeof(int) * N*N, hipMemcpyHostToDevice);
-    hipMemcpy(d_b, b.data(), sizeof(int) * N*N, hipMemcpyHostToDevice);
-
-    dim3 threadsPerBlock (BLOCK_SIZE, BLOCK_SIZE);
-    int n_blocks = ceil(N/BLOCK_SIZE);
-
-    dim3 blocksPerGrid(n_blocks, n_blocks);
-
-    matrixMultiply<<<blocksPerGrid, threadsPerBlock>>>(d_a, d_b, d_c, N);
-
-    hipDeviceSynchronize();
-
-    hipMemcpy(c.data(), d_c, sizeof(int) * N*N, hipMemcpyDeviceToHost);
-
-    hipFree(d_a);
-    hipFree(d_b);
-    hipFree(d_c);
-
-    for (int i = 0; i < N; i++){
-        for (int j = 0; j < N; j++){
-            printf("%d ", c[i*N + j]);
-        }
-        printf("\n");
-    }
 
     return 0;
 }
