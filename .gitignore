@@ -8,3 +8,7 @@
 
 # CMake
 CMakeUserPresets.json
+
+# Case results and generated geometry/fields
+cases/*/output/
+*.raw

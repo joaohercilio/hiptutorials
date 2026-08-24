@@ -1,0 +1,18 @@
+// Poiseuille flow driven by a body force, walls at yMin and yMax
+
+nx                64;
+ny                64;
+nz                64;
+
+tau               0.9;
+nSteps            40000;
+writeInterval     10000;
+
+force.x           5.550e-06;
+
+boundary.xMin     periodic;
+boundary.xMax     periodic;
+boundary.yMin     wall;
+boundary.yMax     wall;
+boundary.zMin     periodic;
+boundary.zMax     periodic;

@@ -1,0 +1,22 @@
+// Flow past a cylinder in a channel, quasi-2D (one block thick, periodic in z).
+// Driven by a body force; walls at yMin and yMax; geometry from cylinder.raw.
+
+nx                256;
+ny                128;
+nz                8;
+
+tau               0.55;
+nSteps            40000;
+writeInterval     4000;
+
+force.x           2.0e-06;
+
+geometryFile      cylinder.raw;
+region.1          cylinder;
+
+boundary.xMin     periodic;
+boundary.xMax     periodic;
+boundary.yMin     wall;
+boundary.yMax     wall;
+boundary.zMin     periodic;
+boundary.zMax     periodic;
