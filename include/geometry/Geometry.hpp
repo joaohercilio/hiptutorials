@@ -22,6 +22,20 @@ void initBlockIsSolid(const uint8_t *region, uint8_t *blockIsSolid)
     }
 }
 
+void initBlockIsBulk(const uint8_t *bulk, uint8_t *blockIsBulk)
+{
+    for (int bz = 0; bz < NUM_BLOCK_Z; ++bz)
+        for (int by = 0; by < NUM_BLOCK_Y; ++by)
+            for (int bx = 0; bx < NUM_BLOCK_X; ++bx) {
+                bool all = true;
+                for (int tz = 0; tz < BLOCK_SIZE_Z && all; ++tz)
+                    for (int ty = 0; ty < BLOCK_SIZE_Y && all; ++ty)
+                        for (int tx = 0; tx < BLOCK_SIZE_X && all; ++tx)
+                            all = bulk[idxScalarBlock(tx, ty, tz, bx, by, bz)] != 0;
+                blockIsBulk[idxBlock(bx, by, bz)] = all ? 1 : 0;
+            }
+}
+
 void initBulk(const uint8_t *region, uint8_t *bulk)
 {
     for (int z = 0; z < NZ; ++z) {

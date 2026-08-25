@@ -9,15 +9,15 @@ void collide(dfloat drho, dfloat &ux_t30, dfloat &uy_t30, dfloat &uz_t30,
              dfloat &m_yy_t45, dfloat &m_yz_t90, dfloat &m_zz_t45,
              const Force &force)
 {
-    const dfloat t_omega     = 1.0 - OMEGA;
-    const dfloat omega_d2    = OMEGA * 0.5;
-    const dfloat tt_omega    = 1.0 - OMEGA * 0.5;
+    const dfloat t_omega     = dfloat(1) - OMEGA;
+    const dfloat omega_d2    = OMEGA * dfloat(0.5);
+    const dfloat tt_omega    = dfloat(1) - OMEGA * dfloat(0.5);
 
-    const dfloat invRho = 1.0 / (RHO_0 + drho);
+    const dfloat invRho = dfloat(1) / (RHO_0 + drho);
 
-    const dfloat ubx_t30 = ux_t30 + 0.5 * invRho * force.x_t30;
-    const dfloat uby_t30 = uy_t30 + 0.5 * invRho * force.y_t30;
-    const dfloat ubz_t30 = uz_t30 + 0.5 * invRho * force.z_t30;
+    const dfloat ubx_t30 = ux_t30 + dfloat(0.5) * invRho * force.x_t30;
+    const dfloat uby_t30 = uy_t30 + dfloat(0.5) * invRho * force.y_t30;
+    const dfloat ubz_t30 = uz_t30 + dfloat(0.5) * invRho * force.z_t30;
 
     ux_t30 += invRho * force.x_t30;
     uy_t30 += invRho * force.y_t30;

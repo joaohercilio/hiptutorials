@@ -55,7 +55,7 @@ void computeMoments(const dfloat *pop, dfloat &drho,
          + pop[7] + pop[8] + pop[9] + pop[10] + pop[11] + pop[12]
          + pop[13] + pop[14] + pop[15] + pop[16] + pop[17] + pop[18];
 
-    const dfloat invRho = 1.0 / (RHO_0 + drho);
+    const dfloat invRho = dfloat(1) / (RHO_0 + drho);
 
     ux_t30 = as2 * invRho * (pop[1] - pop[2] + pop[7] - pop[8]
                            + pop[9] - pop[10] + pop[13] - pop[14]

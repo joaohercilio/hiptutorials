@@ -37,7 +37,7 @@ void applyBoundary(dfloat *pop, const dfloat *s_pop, const Fields &f, dfloat drh
                             + velocity(i, 1) * REGION_VELOCITY[3 * wall + 1]
                             + velocity(i, 2) * REGION_VELOCITY[3 * wall + 2];
 
-        pop[i] = s_pop[idxPopBlock(tx, ty, tz, opposite - 1)] + 2.0 * W[i] * rho * cu_t30;
+        pop[i] = s_pop[idxPopBlock(tx, ty, tz, opposite - 1)] + dfloat(2) * W[i] * rho * cu_t30;
     }
 }
 

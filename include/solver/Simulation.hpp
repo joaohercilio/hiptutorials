@@ -33,6 +33,7 @@ struct Simulation
         HIP_CHECK(hipMalloc(&f.region,       nodes * sizeof(uint8_t)));
         HIP_CHECK(hipMalloc(&f.bulk,         nodes * sizeof(uint8_t)));
         HIP_CHECK(hipMalloc(&f.blockIsSolid, NUM_BLOCKS * sizeof(uint8_t)));
+        HIP_CHECK(hipMalloc(&f.blockIsBulk,  NUM_BLOCKS * sizeof(uint8_t)));
 
         allocGhost(gA);
         allocGhost(gB);
@@ -49,15 +50,18 @@ struct Simulation
 
         std::vector<uint8_t> bulk(nodes);
         std::vector<uint8_t> blockSolid(NUM_BLOCKS);
+        std::vector<uint8_t> blockBulk(NUM_BLOCKS);
 
         setRegionVelocity(regionVelocity.data());
 
         initBulk(region.data(), bulk.data());
         initBlockIsSolid(region.data(), blockSolid.data());
+        initBlockIsBulk(bulk.data(), blockBulk.data());
 
         HIP_CHECK(hipMemcpy(f.region, region.data(), nodes, hipMemcpyHostToDevice));
         HIP_CHECK(hipMemcpy(f.bulk, bulk.data(), nodes, hipMemcpyHostToDevice));
         HIP_CHECK(hipMemcpy(f.blockIsSolid, blockSolid.data(), NUM_BLOCKS, hipMemcpyHostToDevice));
+        HIP_CHECK(hipMemcpy(f.blockIsBulk, blockBulk.data(), NUM_BLOCKS, hipMemcpyHostToDevice));
     }
 
     void initialize(const std::vector<float> &field)
@@ -113,6 +117,7 @@ struct Simulation
         HIP_CHECK(hipFree(f.region));
         HIP_CHECK(hipFree(f.bulk));
         HIP_CHECK(hipFree(f.blockIsSolid));
+        HIP_CHECK(hipFree(f.blockIsBulk));
 
         for (GhostBuffers *g : {&gA, &gB}) {
             HIP_CHECK(hipFree(g->X_m)); HIP_CHECK(hipFree(g->X_p));

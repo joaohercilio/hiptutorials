@@ -107,12 +107,16 @@ void lbmStep(Fields f, GhostBuffers gRead, GhostBuffers gWrite, Force force)
     streaming(pop, s_pop, tx, ty, tz);
     ghostLoad(gRead, pop, tx, ty, tz, bx, by, bz);
 
-    const size_t node = idxScalarBlock(tx, ty, tz, bx, by, bz);
+    // A block flagged all-bulk has every node fluid with fluid neighbours, so
+    // neither per-node byte load nor the boundary path can change anything.
+    if (!f.blockIsBulk[idxBlock(bx, by, bz)]) {
+        const size_t node = idxScalarBlock(tx, ty, tz, bx, by, bz);
 
-    if (f.region[node] != REGION_FLUID) return;
+        if (f.region[node] != REGION_FLUID) return;
 
-    if (!f.bulk[node])
-        applyBoundary(pop, s_pop, f, drho, tx, ty, tz, bx, by, bz);
+        if (!f.bulk[node])
+            applyBoundary(pop, s_pop, f, drho, tx, ty, tz, bx, by, bz);
+    }
 
     computeMoments(pop, drho,
         ux_t30, uy_t30, uz_t30,

@@ -24,6 +24,7 @@ struct Fields
     uint8_t *region       = nullptr;
     uint8_t *bulk         = nullptr;
     uint8_t *blockIsSolid = nullptr;
+    uint8_t *blockIsBulk  = nullptr;
 };
 
 #endif

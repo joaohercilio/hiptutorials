@@ -15,21 +15,36 @@
 __device__ __forceinline__
 void ghostSave(const GhostBuffers &ghost, const dfloat *pop, int tx, int ty, int tz, int bx, int by, int bz)
 {
-    #pragma unroll
-    for (int slot = 0; slot < QF; ++slot) {
-        if (tx == 0)
+    // The branch is hoisted out of the slot loop so the QF stores of one face
+    // issue together. Each arm keeps its sign fixed, which is what lets facePop
+    // fold at compile time and keeps pop[] in registers.
+    if (tx == 0) {
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot)
             ghost.X_m[idxPopX(ty, tz, slot, bx, by, bz)] = pop[facePop(0, -1, slot)];
-        else if (tx == BLOCK_SIZE_X - 1)
+    } else if (tx == BLOCK_SIZE_X - 1) {
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot)
             ghost.X_p[idxPopX(ty, tz, slot, bx, by, bz)] = pop[facePop(0, +1, slot)];
+    }
 
-        if (ty == 0)
+    if (ty == 0) {
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot)
             ghost.Y_m[idxPopY(tx, tz, slot, bx, by, bz)] = pop[facePop(1, -1, slot)];
-        else if (ty == BLOCK_SIZE_Y - 1)
+    } else if (ty == BLOCK_SIZE_Y - 1) {
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot)
             ghost.Y_p[idxPopY(tx, tz, slot, bx, by, bz)] = pop[facePop(1, +1, slot)];
+    }
 
-        if (tz == 0)
+    if (tz == 0) {
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot)
             ghost.Z_m[idxPopZ(tx, ty, slot, bx, by, bz)] = pop[facePop(2, -1, slot)];
-        else if (tz == BLOCK_SIZE_Z - 1)
+    } else if (tz == BLOCK_SIZE_Z - 1) {
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot)
             ghost.Z_p[idxPopZ(tx, ty, slot, bx, by, bz)] = pop[facePop(2, +1, slot)];
     }
 }
@@ -112,42 +127,51 @@ void ghostLoad(const GhostBuffers &ghost, dfloat *pop, int tx, int ty, int tz, i
     const int sbzm = (tz == 0)                ? bzm : bz;
     const int sbzp = (tz == BLOCK_SIZE_Z - 1) ? bzp : bz;
 
-    #pragma unroll
-    for (int slot = 0; slot < QF; ++slot) {
-        if (tx == 0 || tx == BLOCK_SIZE_X - 1) {
-            const int sign = (tx == 0) ? 1 : -1;
-            const int p = (tx == 0) ? facePop(0, 1, slot) : facePop(0, -1, slot);
+    // One branch per axis with the QF slots grouped inside it, so the five
+    // loads of a face issue together instead of the condition being re-tested
+    // once per slot.
+    if (tx == 0 || tx == BLOCK_SIZE_X - 1) {
+        const int nb = (tx == 0) ? bxm : bxp;
+        const dfloat *buf = (tx == 0) ? ghost.X_p : ghost.X_m;
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot) {
+            const int p  = (tx == 0) ? facePop(0, 1, slot) : facePop(0, -1, slot);
             const int cy = velocity(p, 1), cz = velocity(p, 2);
             const int sty = cy == 0 ? ty : (cy > 0 ? tym : typ);
             const int stz = cz == 0 ? tz : (cz > 0 ? tzm : tzp);
             const int sby = cy == 0 ? by : (cy > 0 ? sbym : sbyp);
             const int sbz = cz == 0 ? bz : (cz > 0 ? sbzm : sbzp);
-            const int nb  = (tx == 0) ? bxm : bxp;
-            pop[p] = (sign > 0 ? ghost.X_p : ghost.X_m)[idxPopX(sty, stz, slot, nb, sby, sbz)];
+            pop[p] = buf[idxPopX(sty, stz, slot, nb, sby, sbz)];
         }
+    }
 
-        if (ty == 0 || ty == BLOCK_SIZE_Y - 1) {
-            const int sign = (ty == 0) ? 1 : -1;
-            const int p = (ty == 0) ? facePop(1, 1, slot) : facePop(1, -1, slot);
+    if (ty == 0 || ty == BLOCK_SIZE_Y - 1) {
+        const int nb = (ty == 0) ? bym : byp;
+        const dfloat *buf = (ty == 0) ? ghost.Y_p : ghost.Y_m;
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot) {
+            const int p  = (ty == 0) ? facePop(1, 1, slot) : facePop(1, -1, slot);
             const int cx = velocity(p, 0), cz = velocity(p, 2);
             const int stx = cx == 0 ? tx : (cx > 0 ? txm : txp);
             const int stz = cz == 0 ? tz : (cz > 0 ? tzm : tzp);
             const int sbx = cx == 0 ? bx : (cx > 0 ? sbxm : sbxp);
             const int sbz = cz == 0 ? bz : (cz > 0 ? sbzm : sbzp);
-            const int nb  = (ty == 0) ? bym : byp;
-            pop[p] = (sign > 0 ? ghost.Y_p : ghost.Y_m)[idxPopY(stx, stz, slot, sbx, nb, sbz)];
+            pop[p] = buf[idxPopY(stx, stz, slot, sbx, nb, sbz)];
         }
+    }
 
-        if (tz == 0 || tz == BLOCK_SIZE_Z - 1) {
-            const int sign = (tz == 0) ? 1 : -1;
-            const int p = (tz == 0) ? facePop(2, 1, slot) : facePop(2, -1, slot);
+    if (tz == 0 || tz == BLOCK_SIZE_Z - 1) {
+        const int nb = (tz == 0) ? bzm : bzp;
+        const dfloat *buf = (tz == 0) ? ghost.Z_p : ghost.Z_m;
+        #pragma unroll
+        for (int slot = 0; slot < QF; ++slot) {
+            const int p  = (tz == 0) ? facePop(2, 1, slot) : facePop(2, -1, slot);
             const int cx = velocity(p, 0), cy = velocity(p, 1);
             const int stx = cx == 0 ? tx : (cx > 0 ? txm : txp);
             const int sty = cy == 0 ? ty : (cy > 0 ? tym : typ);
             const int sbx = cx == 0 ? bx : (cx > 0 ? sbxm : sbxp);
             const int sby = cy == 0 ? by : (cy > 0 ? sbym : sbyp);
-            const int nb  = (tz == 0) ? bzm : bzp;
-            pop[p] = (sign > 0 ? ghost.Z_p : ghost.Z_m)[idxPopZ(stx, sty, slot, sbx, sby, nb)];
+            pop[p] = buf[idxPopZ(stx, sty, slot, sbx, sby, nb)];
         }
     }
 }

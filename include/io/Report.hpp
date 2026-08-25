@@ -73,7 +73,7 @@ public:
         const double memory[3] = {
             MOM_COUNT * sizeof(dfloat) * mb,
             2 * (GHOST_X_COUNT + GHOST_Y_COUNT + GHOST_Z_COUNT) * sizeof(dfloat) * mb,
-            (NODE_COUNT * 2 + NUM_BLOCKS) * mb
+            (NODE_COUNT * 2 + 2 * NUM_BLOCKS) * mb
         };
         const char *label[3] = {"moments", "interfaces", "geometry"};
 
