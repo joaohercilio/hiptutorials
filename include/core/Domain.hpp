@@ -9,10 +9,28 @@
 
 constexpr int BLOCK_SIZE_X = 8;
 constexpr int BLOCK_SIZE_Y = 8;
+
+// The block population buffer holds Q-1 values per node, so its size scales
+// with the precision. At 8x8x8 that is 36 KB in fp32 but 72 KB in fp64, past
+// what a block may declare, so the double-precision build uses a shallower
+// block. X is left alone because it is the fastest-varying thread index and
+// therefore the one that drives coalescing.
+#if CFG_FP64
+constexpr int BLOCK_SIZE_Z = 4;
+#else
 constexpr int BLOCK_SIZE_Z = 8;
+#endif
+
 constexpr int BLOCK_NODES = BLOCK_SIZE_X * BLOCK_SIZE_Y * BLOCK_SIZE_Z;
 
 constexpr size_t SHARED_POP_COUNT = static_cast<size_t>(Q - 1) * BLOCK_NODES;
+
+// 48 KB is the more restrictive of the two backends (CUDA's cap on statically
+// declared shared memory); HIP allows 64 KB. Failing here beats failing in the
+// GPU backend, which reports the overflow without saying what to change.
+static_assert(SHARED_POP_COUNT * sizeof(dfloat) <= 48 * 1024,
+              "block population buffer exceeds the shared-memory limit: "
+              "reduce BLOCK_SIZE_Z");
 
 constexpr uint8_t REGION_FLUID = 0;
 
