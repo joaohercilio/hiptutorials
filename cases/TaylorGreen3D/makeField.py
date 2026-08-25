@@ -2,7 +2,7 @@
 
 import numpy as np
 
-nx, ny, nz = 256, 256, 256
+nx, ny, nz = 128, 128, 128
 u0         = 0.05
 
 z, y, x = np.meshgrid(np.arange(nz), np.arange(ny), np.arange(nx), indexing="ij")
